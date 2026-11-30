@@ -556,6 +556,15 @@ footer b{color:var(--text)}
 .pr-yes{color:var(--danger);font-weight:800}
 .pr-ok{color:var(--accent);font-weight:800}
 .pr-note{font-size:12px;color:var(--muted);margin:0 0 10px}
+.pr-gh{margin:6px 0 7px;font-size:13px;font-weight:800;color:var(--text)}
+.pr-grade{width:100%;border-collapse:collapse;font-size:13px;margin:0 0 14px;border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden}
+.pr-grade th,.pr-grade td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:center}
+.pr-grade th{font-size:11.5px;color:var(--muted);font-weight:700;background:var(--accent-soft)}
+.pr-grade th:first-child,.pr-grade td:first-child{text-align:left;font-weight:700}
+.pr-grade td b{color:var(--accent);font-size:15px}
+.pr-grade tr.pr-sum td{border-top:2px solid var(--border-strong);border-bottom:0;font-weight:800;background:var(--bg)}
+.pr-grade tr.pr-sum td b{font-size:16px}
+#preregBar .rb-chip.gr{color:var(--muted)}#preregBar .rb-chip.gr b{color:var(--accent);margin:0 1px}
 .pr-lock{font-size:12.5px;color:var(--muted);border:1px dashed var(--border-strong);border-radius:var(--radius-sm);padding:10px 12px;margin:0 0 14px}
 body.desk-on .pr-lock{display:none}
 
@@ -1898,6 +1907,11 @@ function payRevert(i){
    숫자는 누구나, 이름이 들어간 명단은 실장 모드(PIN)에서만 서버가 내려 준다. */
 let PREREG_PIN="";
 const prEsc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+/* 현재 학년(설문) → 2027 예비 학년 */
+const PRE_GRADE={"중3":"예비 고1","고1":"예비 고2","고2":"예비 고3","중1":"예비 중등","중2":"예비 중등"};
+function preGrade_(cur){cur=String(cur||"").replace(/\s/g,"");return PRE_GRADE[cur]||(cur?("기타("+cur+")"):"미입력");}
+const PRE_GORDER=["예비 고1","예비 고2","예비 고3","예비 중등"];
+const PRE_GSHORT={"예비 고1":"고1","예비 고2":"고2","예비 고3":"고3","예비 중등":"중등"};
 function loadPrereg(){
   if(!PREREG_URL) return;
   const u=PREREG_URL+"?action=prereg"+(PREREG_PIN?"&pin="+encodeURIComponent(PREREG_PIN):"")+"&cb="+Date.now();
@@ -1905,10 +1919,32 @@ function loadPrereg(){
 }
 function renderPrereg(j){
   const s=j.stats||{};
+  /* 학년별 × 재원/비재원 — 백엔드 stats.grades 있으면 우선, 없으면 PIN 모드 students에서 계산 */
+  let byGrade=null;
+  if(s.grades&&Object.keys(s.grades).length){ byGrade=s.grades; }
+  else if(j.students&&j.students.length){
+    byGrade={};
+    j.students.forEach(x=>{
+      const g=preGrade_(x.grade), en=/^재원/.test(x.enrolled||"");
+      const b=(byGrade[g]=byGrade[g]||{t:0,e:0,n:0});
+      b.t++; en?b.e++:b.n++;
+    });
+  }
+  let gradeKeys=[], gT=0,gE=0,gN=0, gradeTableHtml="", gradeChipHtml="";
+  if(byGrade){
+    gradeKeys=PRE_GORDER.filter(k=>byGrade[k]).concat(Object.keys(byGrade).filter(k=>PRE_GORDER.indexOf(k)<0));
+    const rows=gradeKeys.map(k=>{const b=byGrade[k]; gT+=b.t; gE+=b.e; gN+=b.n;
+      return `<tr><td>${prEsc(k)}</td><td><b>${b.t}</b></td><td>${b.e}</td><td>${b.n}</td></tr>`;}).join("");
+    gradeTableHtml=`<div class="pr-gh">🎓 학년별 · 재원/신규</div>`+
+      `<table class="pr-grade"><tr><th>학년</th><th>전체</th><th>재원생</th><th>신규(비재원)</th></tr>`+
+      `${rows}<tr class="pr-sum"><td>합계</td><td><b>${gT}</b></td><td>${gE}</td><td>${gN}</td></tr></table>`;
+    gradeChipHtml=`<span class="rb-chip gr">`+gradeKeys.filter(k=>PRE_GSHORT[k]).map(k=>`${PRE_GSHORT[k]}<b>${byGrade[k].t}</b>`).join(" · ")+`</span>`;
+  }
   const bar=$("#preregBar");
   if(bar){
     bar.hidden=false;
-    bar.innerHTML=`<span class="rb-total">🎓 예비 고1 사전 등록 <b>${s.students||0}</b>명</span>`+
+    bar.innerHTML=`<span class="rb-total">🎓 겨울학기 사전 등록 <b>${s.students||0}</b>명 <span style="font-size:12px;font-weight:600;color:var(--muted)">전 학년</span></span>`+
+      gradeChipHtml+
       `<span class="rb-chip${s.clinicLeft<=10?" hot":""}">모의고사 클리닉 <b>${s.clinic||0}</b>/${s.clinicCap||50}명 (남은 자리 ${s.clinicLeft})</span>`+
       (s.consultReq?`<span class="rb-chip hot">상담 요청 <b>${s.consultReq}</b>건</span>`:"")+
       `<span class="rb-ts">${prEsc(j.updated)} 기준 / 눌러서 자세히</span>`;
@@ -1917,9 +1953,10 @@ function renderPrereg(j){
   const tags=(o,top)=>Object.entries(o||{}).sort((a,b)=>b[1]-a[1]).slice(0,top||20).map(([k,v])=>`<span>${prEsc(k)}<b>${v}</b></span>`).join("");
   const stat=(label,v,hot)=>`<div class="pr-stat${hot?" hot":""}"><span>${label}</span><b>${v}</b></div>`;
   let h=`<div class="pr-live"><h4>📋 지금 사전 등록 현황 <span style="font-weight:400;color:var(--muted);font-size:12px">(${prEsc(j.updated)} 기준, 사전등록 시트)</span></h4>
-    <div class="pr-stats">${stat("사전 등록 학생",(s.students||0)+"명")}${stat("고등 국어 처음",(s.firstTime||0)+"명")}${stat("재원생 / 신규",(s.enrolled||0)+" / "+(s.newcomers||0))}
+    <div class="pr-stats">${stat("사전 등록 학생 (전 학년)",(s.students||0)+"명")}${stat("재원생 / 신규",(s.enrolled||0)+" / "+(s.newcomers||0))}
     ${stat("클리닉 신청",(s.clinic||0)+" / "+(s.clinicCap||50))}${stat("클리닉 남은 자리",s.clinicLeft,s.clinicLeft<=10)}${stat("상담 요청",(s.consultReq||0)+"건",s.consultReq>0)}</div>
-    <p class="pr-note">학생 수는 학부모 번호로 묶어 셉니다(같은 학생이 폼을 두 번 낸 ${s.duplicates||0}건 제외). 클리닉 진단지 발송 ${s.reportSent||0}명${s.clinicNoPrereg?`, 사전 등록 없이 클리닉만 신청 ${s.clinicNoPrereg}명`:""}.</p>`;
+    ${gradeTableHtml}
+    <p class="pr-note">학생 수는 학부모 번호로 묶어 셉니다(같은 학생이 폼을 두 번 낸 ${s.duplicates||0}건 제외). 학년은 설문의 현재 학년을 2027 예비 학년으로 환산했습니다. 클리닉 진단지 발송 ${s.reportSent||0}명${s.clinicNoPrereg?`, 사전 등록 없이 클리닉만 신청 ${s.clinicNoPrereg}명`:""}.${byGrade?"":" (학년별 표는 실장 모드에서 표시됩니다.)"}</p>`;
   if(s.days&&Object.keys(s.days).length) h+=`<div class="pr-tags"><span style="border:0;padding-left:0;color:var(--muted)">클리닉 희망 요일</span>${tags(s.days)}</div>`;
   h+=`<div class="pr-tags"><span style="border:0;padding-left:0;color:var(--muted)">희망 강좌</span>${tags(s.courses,8)}</div>`;
   h+=`<div class="pr-tags"><span style="border:0;padding-left:0;color:var(--muted)">알게 된 경로</span>${tags(s.routes,8)}</div>`;
