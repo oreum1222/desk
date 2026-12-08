@@ -518,6 +518,12 @@ footer b{color:var(--text)}
 #noticeBody td.todo{font-weight:700;color:var(--danger)}
 #noticeBody td.done{color:var(--muted)}
 #noticeBody .note{background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px 14px;font-size:13px}
+#noticeAlert{z-index:120}
+#pin{z-index:130}
+#noticeAlert .box{width:min(360px,92vw);border:2px solid var(--warn)}
+#noticeAlert .big{font-size:40px;line-height:1;margin-bottom:8px}
+#noticeAlert h3{font-size:18px}
+#noticeAlert b{color:var(--danger)}
 #noticeBody .nlock{text-align:center;padding:26px 10px;color:var(--muted)}
 #noticeBody .nlock button{margin-top:12px;font-family:inherit;font-weight:700;font-size:13px;padding:10px 18px;border-radius:10px;cursor:pointer;background:var(--accent);color:#0c1410;border:1px solid var(--accent)}
 .fq-cat{font-size:13px;font-weight:800;color:var(--accent);margin:20px 0 11px;padding-bottom:7px;border-bottom:1px solid var(--border-strong)}
@@ -929,6 +935,16 @@ body.desk-on .pr-lock{display:none}
       <button class="faq-x" id="noticeX">✕</button>
     </div>
     <div class="faq-body" id="noticeBody"></div>
+  </div>
+</div>
+
+<!-- 전달사항 확인 알림 (안 연 전달사항이 있으면 접속하자마자 뜸) -->
+<div class="modal" id="noticeAlert">
+  <div class="box">
+    <div class="big">📢</div>
+    <h3>오늘의 전달사항을 확인하세요</h3>
+    <p id="noticeAlertMsg">아직 확인하지 않은 전달사항이 있습니다.</p>
+    <div class="btns"><button class="cancel" id="noticeLater">나중에</button><button class="ok" id="noticeGo">지금 확인</button></div>
   </div>
 </div>
 
@@ -1706,7 +1722,7 @@ pin.addEventListener("click",e=>{if(e.target===pin)pin.classList.remove("on");})
    공개 사이트라 이름, 번호는 페이지에 두지 않는다.
    오름데스크 사전등록현황 Apps Script(PREREG_URL ?action=notice)가 [오름] 데스크 오늘의 전달사항 시트를 읽어서, PIN이 맞을 때만 내용(rows)을 내려 준다.
    PIN 없이 부르면 날짜와 건수만 온다(빨간 점 표시용). 체크 표시는 기기별 저장. */
-let NOTICE=null, NOTICE_PIN="", NOTICE_WANT=false;
+let NOTICE=null, NOTICE_PIN="", NOTICE_WANT=false, NOTICE_ALERTED="";
 const nEsc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const nBr=s=>nEsc(s).replace(/\n/g,"<br>");
 function noticeGet(p){
@@ -1716,7 +1732,13 @@ function loadNotice(){
   if(!PREREG_URL) return Promise.resolve(null);
   return noticeGet("").then(j=>{
     NOTICE=(j&&j.ok)?j:null;
-    $("#noticeDot").hidden=!(NOTICE&&NOTICE.count&&localStorage.getItem("noticeSeen")!==NOTICE.stamp);
+    const unseen=!!(NOTICE&&NOTICE.count&&localStorage.getItem("noticeSeen")!==NOTICE.stamp);
+    $("#noticeDot").hidden=!unseen;
+    if(unseen&&NOTICE_ALERTED!==NOTICE.stamp&&!$("#noticeModal").classList.contains("on")){
+      NOTICE_ALERTED=NOTICE.stamp;
+      $("#noticeAlertMsg").innerHTML=`<b>${nEsc(NOTICE.date)} 전달사항 ${NOTICE.count}건</b>을 아직 확인하지 않았습니다.<br>실장 PIN을 넣고 꼭 확인해 주세요.`;
+      $("#noticeAlert").classList.add("on");
+    }
     return NOTICE;
   }).catch(()=>null);
 }
@@ -1758,7 +1780,12 @@ $("#noticeTab").addEventListener("click",showNotice);
 $("#noticeX").addEventListener("click",()=>$("#noticeModal").classList.remove("on"));
 $("#noticeModal").addEventListener("click",e=>{ if(e.target.id==="noticeModal") $("#noticeModal").classList.remove("on"); });
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") $("#noticeModal").classList.remove("on"); });
+$("#noticeGo").addEventListener("click",()=>{ $("#noticeAlert").classList.remove("on");
+  if(document.body.classList.contains("desk-on")&&NOTICE_PIN) showNotice(); else { NOTICE_WANT=true; $("#deskBtn").click(); } });
+/* '나중에'를 눌러도 다음 접속이나 30분 뒤에 다시 알린다. 내용을 열어 봐야 알림이 멈춘다. */
+$("#noticeLater").addEventListener("click",()=>$("#noticeAlert").classList.remove("on"));
 loadNotice();
+setInterval(()=>{ NOTICE_ALERTED=""; loadNotice(); }, 30*60*1000);
 
 /* init */
 /* 반별 재원 인원 (makeedu 강의 전체 목록 기준, 2026-11-06 갱신) */
